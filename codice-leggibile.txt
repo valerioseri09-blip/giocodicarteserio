@@ -1,0 +1,318 @@
+<!doctype html>
+<html lang="it"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Tavolo di carte</title>
+<meta name="claude:search" content="Un tavolo per giocare a carte a distanza: scopa, scopone e briscola, con carte italiane o francesi. Si crea un tavolo con un codice, si vedono la propria mano, le carte a terra e le proprie prese.">
+<style>
+:root{--bg:#e9efe9;--ink:#14261f;--panno:#1f6b52;--su:#fff;--oro:#e0a526;box-sizing:border-box;padding:env(safe-area-inset-top,0) 0 env(safe-area-inset-bottom,0);color-scheme:light}
+@media(prefers-color-scheme:dark){:root:not([data-theme=light]){--bg:#0f1c18;--ink:#e6efe9;--su:#1b2e27;color-scheme:dark}}
+:root[data-theme=dark]{--bg:#0f1c18;--ink:#e6efe9;--su:#1b2e27;color-scheme:dark}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 system-ui,sans-serif}
+main{max-width:760px;margin:auto;padding:16px}
+h1{font:700 1.8rem Georgia,serif;margin:0 0 12px}
+button,input,select{font:inherit;color:var(--ink);background:var(--su);border:1px solid #7a968a;border-radius:6px;padding:8px 12px}
+button{cursor:pointer}button:disabled{opacity:.5}
+.riga{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:8px 0}
+.panno{background:var(--panno);color:#fff;border:8px solid #6b4a2b;border-radius:24px;padding:16px;min-height:200px;display:flex;flex-wrap:wrap;gap:8px;justify-content:center;align-content:center}
+.c{width:66px;height:104px;border-radius:7px;background:#fffdf6;border:1px solid #999;padding:4px;display:flex;flex-direction:column;align-items:center;justify-content:space-between;color:#222}
+.c b{font:700 1.1rem Georgia,serif;line-height:1}.c svg{width:36px;height:36px}.c small{font-size:.65rem}
+.mano .c{transition:transform .15s}.mano .c:hover{transform:translateY(-8px)}
+.sel{outline:4px solid var(--oro)}
+.nuova{animation:cala .4s ease-out}
+@keyframes cala{from{transform:translateY(60px) rotate(8deg);opacity:0}}
+@media(prefers-reduced-motion:reduce){.c{animation:none!important;transition:none!important}}
+.mano,.prese{display:flex;flex-wrap:wrap;gap:6px;justify-content:center;padding-top:12px}
+.prese .c{transform:scale(.85)}
+.c .fig{width:46px;height:64px}
+.dorso{width:52px;height:80px;border:3px solid #fff;border-radius:7px;background:repeating-linear-gradient(45deg,#8c2f39 0 5px,#6d222b 5px 10px);color:#fff;font-weight:700;padding:0;box-shadow:3px 3px 0 #6d222b;display:inline-grid;place-items:center}
+.dorso:disabled{opacity:1}.pila{width:34px;height:50px}
+.c{width:58px;height:105px;position:relative;flex:none}
+.it{background-image:url(IMMAGINE_DELLE_CARTE);background-size:647.4px 446.5px;border:0;padding:0}
+.it small{position:absolute;bottom:0;left:0;right:0;background:#fffd}
+.mazzo{position:relative;width:110px;height:105px;flex:none}.mazzo .dorso{position:absolute;left:0;top:10px;z-index:1}
+.mazzo .c{position:absolute;left:30px;top:0;transform:rotate(90deg)}
+.lato{display:flex;gap:10px;align-items:center;justify-content:center;flex-wrap:wrap;margin:8px 0}
+.retro{width:30px;height:46px;box-shadow:none}
+.col{display:flex;flex-direction:column}.col .c+.c{margin-top:-72px}.fuori .c{transform:scale(.7);filter:grayscale(1);opacity:.7}
+.fr{width:58px;height:100px;background-image:url(IMMAGINE_DELLE_CARTE);background-size:794.8px 476.9px;padding:0}
+.panno{max-width:440px;min-height:440px;margin:auto}
+.giro{position:fixed;top:8px;right:8px;z-index:15;display:grid;grid-template-columns:repeat(3,76px);grid-template-rows:repeat(3,26px);font-size:.7rem;text-align:center;background:var(--su);border-radius:8px;padding:4px;overflow:hidden}
+.giro b{background:var(--oro);color:#222;border-radius:4px}
+.conto{position:fixed;right:8px;top:45%;z-index:15;background:var(--su);border:1px solid #7a968a;border-radius:8px;padding:8px;font-size:.8rem;max-width:150px}
+.posti{display:flex;flex-wrap:wrap;gap:12px;justify-content:center}.posto{text-align:center}
+</style>
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-database-compat.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/peerjs@1.5.4/dist/peerjs.min.js"></script></head><body><main id="app">Apro il tavolo…</main>
+<script>
+// INCOLLA QUI I DATI DEL TUO PROGETTO FIREBASE
+const CONFIG={apiKey:'',databaseURL:''};
+// REGOLE: una "cartella" per gioco. Per aggiungere una variante, copia un blocco e cambia i valori.
+const REGOLE={
+ scopa:{nome:'Scopa',tipo:'presa',giocatori:[2,4],mano:3,terra:4,vediPrese:'tutte'},
+ scopone:{nome:'Scopone scientifico',tipo:'presa',giocatori:[4],mano:10,terra:0,vediPrese:'tutte'},
+ briscola:{nome:'Briscola',tipo:'briscola',giocatori:[2,4],mano:3,terra:0,vediPrese:'tutte'},
+ strappa:{nome:'Strappacamicia',tipo:'strappa',giocatori:[2,3,4,5,6,7,8]},
+ tressette:{nome:'Tressette',tipo:'tressette',giocatori:[2,3,4],mano:10,terra:0},
+ sette:{nome:'Sette e mezzo',tipo:'sette',giocatori:[2,3,4,5,6,7,8,9,10]},
+ mani:{nome:'Gioco delle mani',tipo:'mani',giocatori:[2,3,4,5,6,7,8]},
+ peppa:{nome:'Peppa',tipo:'peppa',giocatori:[4,3]},
+ domino:{nome:'Domino',tipo:'domino',giocatori:[2,3,4,5,6,7,8]}
+};
+const FT=c=>[7,8,9,0,1,2,3,4,5,6][val(c)-1];
+const SEMI={it:['Denari','Coppe','Spade','Bastoni'],fr:['Quadri','Cuori','Picche','Fiori']};
+const DISEGNI={it:[
+ '<circle cx="12" cy="12" r="10" fill="#e0a526"/><circle cx="12" cy="12" r="5" fill="none" stroke="#8a5a00" stroke-width="2"/>',
+ '<path fill="#b3261e" d="M4 3h16c0 7-3 10-6 11v5h4v3H6v-3h4v-5C7 13 4 10 4 3z"/>',
+ '<path fill="#2b5c8a" d="M12 1l3 4v11h4v3h-5v4h-4v-4H5v-3h4V5z"/>',
+ '<path fill="#3d7a35" d="M9 2h6l-1 8 2 3-3 2-1 8h-2l-1-9 1-4z"/>'],
+ fr:['♦','♥','♠','♣'].map((s,i)=>`<text x="12" y="21" font-size="26" text-anchor="middle" fill="${i<2?'#c0202a':'#111'}">${s}</text>`)};
+const seme=c=>c>=100?(c-100)/13|0:c/10|0, val=c=>c>=100?(c-100)%13+1:c%10+1;
+function carta(c,mazzo,extra=''){c=c|0;
+ if(c>=100){const k=58/54,v=val(c);return `<button class="c fr ${extra}" data-c="${c}" aria-label="${v} di ${SEMI.fr[seme(c)]}" style="background-position:-${[15,69,122,176,230,284,337,391,445,499,553,606,660][v-1]*k}px -${[329,227,125,23][seme(c)]*k}px"></button>`}
+ const v=val(c),m=mazzo==='fr'?'fr':'it';
+ const e=v===1?'A':v<8?v:(m==='fr'?['J','Q','K']:['F','C','R'])[v-8];
+ const nome=['Asso','Due','Tre','Quattro','Cinque','Sei','Sette',...(m==='fr'?['Jack','Donna','Re']:['Fante','Cavallo','Re'])][v-1];
+ const s=DISEGNI[m][seme(c)]||'';
+ if(m==='it'){const k=58/86;return `<button class="c it ${extra}" data-c="${c}" aria-label="${nome} di ${SEMI[m][seme(c)]}" style="background-position:-${[8,104,200,296,392,489,585,680,776,871][v-1]*k}px -${[2,170,501,336][seme(c)]*k}px"><small>${nome}</small></button>`}
+ return `<button class="c ${extra}" data-c="${c}" aria-label="${nome} di ${SEMI[m][seme(c)]}"><b>${e}</b>${v>7?figura(v,s):`<svg viewBox="0 0 24 24">${s}</svg>`}<small>${nome}</small></button>`}
+function figura(v,s){const testa='<circle cx="15" cy="14" r="6" fill="#f1c7a0"/>';
+ const fante='<path fill="#b3261e" d="M8 11q7-11 15-2l-1 2z"/><path fill="#2b5c8a" d="M9 20h12l4 18H5z"/><path fill="#e0a526" d="M8 30h14v3H8z"/><path fill="#b3261e" d="M9 38h5v15H8zM16 38h5l1 15h-6z"/>';
+ const re='<path fill="#e0a526" d="M8 10V2l4 4 3-5 3 5 4-4v8z"/><path fill="#b3261e" d="M9 20h12l7 33H2z"/><path fill="#fff" stroke="#999" d="M13 20h4l2 33h-8z"/>';
+ const cav='<path fill="#b3261e" d="M8 11q7-11 15-2z"/><path fill="#2b5c8a" d="M10 20h10l2 14H9z"/><path fill="#8a5a33" d="M3 33h24l5-12 7 5-3 5-3-2-2 12v12h-4V42H13v11H9V41z"/>';
+ return `<svg class="fig" viewBox="0 0 40 56">${v===8?fante:v===9?cav:re}${testa}<svg x="23" y="3" width="17" height="17" viewBox="0 0 24 24">${s}</svg></svg>`}
+const esc=s=>String(s).replace(/[&<>"']/g,x=>'&#'+x.charCodeAt(0)+';');
+const $=s=>document.querySelector(s), app=$('#app');
+let io;try{io=sessionStorage.io}catch(e){}
+if(!io){io=Math.random().toString(36).slice(2);try{sessionStorage.io=io}catch(e){}}
+let db=null,pronto=false,S=null,codice='',stacca,sel=[],apri=false,viste=[],msg='';
+
+function salva(){}
+async function fai(fn){if(db){try{await db.tx('tavoli/'+codice,fn)}catch(e){msg='Mossa non salvata, riprova.'}}else fn();disegna()}
+function mescola(){const d=[...Array(40).keys()];for(let i=39;i;i--){const j=Math.random()*(i+1)|0;[d[i],d[j]]=[d[j],d[i]]}return d}
+function inizia(){const r=REGOLE[S.gioco];
+ if(EXTRA[r.tipo]){if(S.finita){S.tot=null;S.finita=false}S.info='';S.terra=[];S.mazzo=[];S.mostra=null;S.p.forEach(p=>{p.mano=[];p.prese=[];p.dati=null});EXTRA[r.tipo].via(S.p.length);return salva()}
+ if(S.gioco==='tressette'&&S.p.length===3)S.p.splice(2,0,{id:'morto',nome:'Morto',morto:true,mano:[],prese:[]});
+ const n=S.p.length;let d;
+ do{d=mescola();S.terra=d.splice(0,r.terra)}while(S.terra.filter(c=>val(c)===10).length>2);
+ if(r.tipo==='strappa'){S.p.forEach(p=>{p.mano=[];p.prese=[]});d.forEach((c,k)=>S.p[k%n].mano.push(c));S.terra=[];S.mazzo=[];S.pesca=[];S.debito=0;S.ultima=null;S.turno=0;S.fase='gioco';S.info='';return}
+ S.p.forEach(p=>{p.mano=d.splice(0,r.mano);p.prese=[];p.scope=0});
+ if(r.tipo==='briscola'){S.briscola=d[d.length-1]}
+ S.mazzo=d;if(S.finita){S.tot=null;S.finita=false}S.bg=null;S.mostra=null;S.detto=null;S.prima=true;S.inizio=((S.inizio??(Math.random()*n|0))+1)%n;S.turno=S.inizio;S.pesca=[];S.ultima=null;S.fase='gioco';S.ultimo=null;S.info='';if(r.tipo==='tressette'&&S.p.length>2)buongioco();salva()}
+function buongioco(){const out=[];S.p.filter(p=>!p.morto).forEach(p=>{const d=[];
+ [[1,'assi'],[2,'due'],[3,'tre']].forEach(([v,nm])=>{const s=p.mano.filter(c=>val(c)===v).map(seme);
+  if(s.length===4)d.push('quattro '+nm);if(s.length===3)d.push('tre '+nm+' tranne '+SEMI[S.carte][[0,1,2,3].find(x=>!s.includes(x))])});
+ [0,1,2,3].forEach(s=>{if([0,1,2].every(k=>p.mano.includes(s*10+k)))d.push('asso, due e tre di '+SEMI[S.carte][s])});
+ if(d.length)out.push({nome:p.nome,t:d.join('; ')})});
+ S.bg=out;if(out.length)S.mostra={k:Date.now(),ms:5000,t:out.map(x=>x.nome+' buongioca').join(' · '),c:[]}}
+function somme(t,v){if(!v)return[[]];if(!t.length)return[];const[a,...x]=t;return[...(val(a)<=v?somme(x,v-val(a)).map(s=>[a,...s]):[]),...somme(x,v)]}
+function gioca(c){const r=REGOLE[S.gioco],i=S.turno,p=S.p[i],n=S.p.length;
+ if(r.tipo==='presa'){
+  let prese=S.terra.filter(t=>val(t)===val(c)).map(t=>[t]);
+  if(!prese.length)prese=somme(S.terra,val(c));
+  let scelta=prese[0];
+  if(prese.length>1){scelta=prese.find(a=>a.length===sel.length&&a.every(x=>sel.includes(x)));
+   if(!scelta){msg='Più prese possibili: tocca prima le carte a terra, poi la tua.';return disegna()}}
+  p.mano.splice(p.mano.indexOf(c),1);
+  if(scelta){S.ultima={k:Date.now(),chi:i,carte:[c,...scelta]};p.prese.push(c,...scelta);S.terra=S.terra.filter(t=>!scelta.includes(t));S.ultimo=i;
+   if(!S.terra.length&&S.p.some(q=>q.mano.length)){p.scope++;S.info='Scopa di '+p.nome+'!'}else S.info=''}
+  else{S.terra.push(c);S.info=''}
+  S.turno=(i+1)%n;
+  if(S.p.every(q=>!q.mano.length)){
+   if(S.mazzo.length)S.p.forEach(q=>q.mano=S.mazzo.splice(0,r.mano));else{S.p[S.ultimo??i].prese.push(...S.terra);S.terra=[];fine()}}
+ }else{
+  const tre=r.tipo==='tressette';
+  if(tre&&S.terra.length&&seme(c)!==seme(S.terra[0])&&p.mano.some(x=>seme(x)===seme(S.terra[0]))){msg='Devi rispondere al seme.';return disegna()}
+  p.mano.splice(p.mano.indexOf(c),1);
+  if(S.terra.length>=n)S.terra=[];
+  S.terra.push(c);S.info='';
+  if(S.terra.length<n){S.turno=(i+1)%n}else{
+   const br=tre?-1:seme(S.briscola),forza=tre?FT:x=>[1,3,10,9,8,7,6,5,4,2].slice().reverse().indexOf(val(x));
+   let best=0;S.terra.forEach((x,k)=>{const b=S.terra[best];if(seme(x)===seme(b)?forza(x)>forza(b):seme(x)===br)best=k});
+   const w=(i+1+best)%n;S.p[w].prese.push(...S.terra);S.ultima={k:Date.now(),chi:w,carte:S.terra};S.terra=[];S.turno=w;S.info='Presa di '+S.p[w].nome;
+   if(tre&&S.prima&&S.bg?.length)S.mostra={k:Date.now(),ms:5000,t:S.bg.map(x=>x.nome+': '+x.t).join(' · '),c:[]};S.prima=false;
+   S.pesca=Array.from({length:Math.min(n,S.mazzo.length)},(_,k)=>(w+k)%n);
+   if(!S.mazzo.length&&S.p.every(q=>!q.mano.length))fine()}
+ }
+  sel=[];msg='';salva()}
+const coppia=()=>S.terra.length>1&&val(S.terra.at(-1))===val(S.terra.at(-2));
+const vivo=i=>{const n=S.p.length;for(let k=1;k<=n;k++){const j=(i+k)%n;if(S.p[j].mano.length)return j}return i};
+function prendi(i){S.ultima={k:Date.now(),chi:i,carte:S.terra};S.p[i].mano.push(...S.terra);S.terra=[];S.debito=0;S.turno=i;S.info='Prende '+S.p[i].nome;controlla()}
+function controlla(){const v=S.p.filter(p=>p.mano.length);if(v.length===1&&!S.terra.length){S.fase='fine';S.info='Vince '+v[0].nome}}
+function strappa(i){const c=S.p[i].mano.shift();S.terra.push(c);S.info='';
+ if(val(c)<=3){S.debito=val(c);S.creditore=i;S.turno=vivo(i)}
+ else if(S.debito){if(--S.debito===0){S.turno=S.creditore;if(!coppia())return prendi(S.creditore)}else if(!S.p[i].mano.length)S.turno=vivo(i)}
+ else S.turno=vivo(i);
+ const v=S.p.filter(p=>p.mano.length);
+ if(!v.length)prendi(S.creditore??i);else if(v.length===1&&!S.debito&&!coppia())prendi(S.p.indexOf(v[0]))}
+function pesca(){const i=S.pesca.shift();if(S.gioco==='tressette')S.mostra={k:Date.now(),ms:2000,t:S.p[i].nome+' pesca',c:[S.mazzo[0]]};S.p[i].mano.push(S.mazzo.shift());salva()}
+let volo={},presa={},ult=false;
+function muovi(el,a,arriva,ritardo,eta){const x=el.getBoundingClientRect(),y=a.getBoundingClientRect(),lontano={transform:`translate(${y.x-x.x}px,${y.y-x.y}px) scale(.4)`,opacity:arriva?1:0},qui={transform:'none',opacity:1};
+ el.animate(arriva?[lontano,qui]:[qui,lontano],{duration:550,delay:ritardo,fill:'both'}).currentTime=eta}
+function fine(){S.fase='fine';const n=S.p.length;
+ const g=(n===4?[0,1]:[...Array(n).keys()]).map(k=>{const m=S.p.filter((_,j)=>j%2===k||n<3&&j===k);
+  return{nome:m.map(p=>p.nome).join(' e '),c:m.flatMap(p=>p.prese),scope:m.reduce((a,p)=>a+p.scope,0),pt:0,d:[]}});
+ if(REGOLE[S.gioco].tipo==='tressette')g.forEach((x,k)=>x.pt=Math.floor((x.c.reduce((a,c)=>a+([3,1,1,0,0,0,0,1,1,1][val(c)-1]),0)+(S.ultima.chi%2===k?3:0))/3));
+ else if(REGOLE[S.gioco].tipo==='briscola')g.forEach(x=>x.pt=x.c.reduce((a,c)=>a+([11,0,10,0,0,0,0,2,3,4][val(c)-1]),0));
+ else{g.forEach(x=>{x.pt=x.scope;if(x.scope)x.d.push('scope '+x.scope)});
+  const premio=(nome,f)=>{const v=g.map(f),m=Math.max(...v);if(v.filter(y=>y===m).length===1){const x=g[v.indexOf(m)];x.pt++;x.d.push(nome)}};
+  premio('carte',x=>x.c.length);premio('denari',x=>x.c.filter(c=>!seme(c)).length);premio('settebello',x=>+x.c.includes(6));
+  premio('primiera',x=>[0,1,2,3].reduce((a,s)=>a+Math.max(0,...x.c.filter(c=>seme(c)===s).map(c=>[16,12,13,14,15,18,21,10,10,10][val(c)-1])),0))}
+ S.info=g.map(x=>`${x.nome}: ${x.pt} punti${x.d.length?' ('+x.d.join(', ')+')':''}`).join('. ');
+ S.squadre=g.map(x=>x.nome);S.tot=g.map((x,k)=>(S.tot?.[k]||0)+x.pt);
+ if(S.gioco==='tressette'){const m=Math.max(...S.tot);if(m>=(n===2?21:41)&&S.tot.filter(t=>t===m).length===1){S.finita=true;S.info+='. Partita vinta da '+S.squadre[S.tot.indexOf(m)]}}}
+
+function ascolta(k){codice=k;stacca&&stacca();stacca=db.doc('tavoli/'+k).onSnapshot(s=>{if(s.exists){S=JSON.parse(JSON.stringify(s.data()));disegna()}})}
+const nuovo=nome=>({id:io,nome,mano:[],prese:[],scope:0});
+async function entra(crea){const scritto=$('#nome').value.trim(),nome=scritto||'Giocatore 1';
+ try{
+ if(crea){const gioco=$('#gioco').value;codice=Math.random().toString(36).slice(2,7).toUpperCase();
+  S={gioco,carte:['mani','peppa'].includes(REGOLE[gioco].tipo)?'fr':'it',num:REGOLE[gioco].giocatori.includes(+$('#num').value)?+$('#num').value:REGOLE[gioco].giocatori[0],fase:'attesa',p:[nuovo(nome)],terra:[],mazzo:[],info:''};
+  if(!db){for(let k=1;k<S.num;k++)S.p.push({...nuovo('Giocatore '+(k+1)),id:'l'+k});inizia();return disegna()}
+  await db.doc('tavoli/'+codice).set(S);ascolta(codice)}
+ else{const k=$('#cod').value.trim().toUpperCase();if(!/^[A-Z0-9]{5}$/.test(k)){msg='Il codice ha 5 caratteri.';return disegna()}
+  const s=await db.doc('tavoli/'+k).get();if(!s.exists){msg='Nessun tavolo con questo codice.';return disegna()}
+  S=JSON.parse(JSON.stringify(s.data()));codice=k;
+  if(!S.p.some(p=>p.id===io)){if(S.p.length>=S.num){S=null;msg='Il tavolo è pieno.';return disegna()}await fai(()=>{if(S.p.length<S.num)S.p.push(nuovo(scritto||'Giocatore '+(S.p.length+1)))})}
+  ascolta(k)}
+ }catch(e){S=null;msg='Non riesco ad accedere al tavolo. Controlla di avere il permesso di interagire.'}
+ disegna()}
+
+const ordina=m=>S.gioco==='scopone'?[...m].sort((a,b)=>val(b)-val(a)):S.gioco==='tressette'?[...m].sort((a,b)=>seme(a)-seme(b)||FT(a)-FT(b)):m;
+const visti={};
+function avvisi(){return [S.mostra,S.detto].map(x=>{if(!x)return'';if(!visti[x.k]){visti[x.k]=Date.now();setTimeout(()=>S&&disegna(),x.ms+50)}
+ return Date.now()-visti[x.k]<x.ms?`<div style="width:100%;text-align:center"><strong>${esc(x.t)}</strong><div class="lato">${(x.c||[]).map(c=>carta(c,S.carte,'via2')).join('')}</div></div>`:''}).join('')}
+const mix=a=>{for(let i=a.length-1;i>0;i--){const j=Math.random()*(i+1)|0;[a[i],a[j]]=[a[j],a[i]]}return a};
+const perSeme=m=>[...m].sort((a,b)=>seme(a)-seme(b)||(a>=100&&val(a)===1?14:val(a))-(b>=100&&val(b)===1?14:val(b)));
+const dai=(d,q)=>d.forEach((c,k)=>k<q&&S.p[k%S.p.length].mano.push(c));
+const succ=()=>S.turno=(S.turno+1)%S.p.length;
+function totali(pt,limite){S.tot=pt.map((x,k)=>(S.tot?.[k]||0)+x);S.squadre=S.p.map(p=>p.nome);S.fase='fine';
+ S.info=S.p.map((p,k)=>p.nome+': +'+pt[k]).join(', ');
+ if(limite&&Math.max(...S.tot)>=limite){const m=Math.min(...S.tot);S.finita=true;S.info+='. Vince '+S.p.filter((p,k)=>S.tot[k]===m).map(p=>p.nome).join(' e ')}}
+// presa con obbligo di rispondere al seme, asso alto
+function presaFr(c,i,fine){const p=S.p[i],l=S.terra[0];
+ if(S.terra.length&&seme(c)!==seme(l)&&p.mano.some(x=>seme(x)===seme(l))){msg='Devi rispondere al seme.';return}
+ p.mano.splice(p.mano.indexOf(c),1);S.terra.push(c);if(S.terra.length<S.p.length)return succ();
+ const alto=x=>val(x)===1?14:val(x);let b=0;S.terra.forEach((x,k)=>{if(seme(x)===seme(S.terra[b])&&alto(x)>alto(S.terra[b]))b=k});
+ const w=(i+1+b)%S.p.length;S.p[w].prese.push(...S.terra);S.turno=w;S.mostra={k:Date.now(),ms:2500,t:'Presa di '+S.p[w].nome,c:S.terra};S.terra=[];
+ if(S.p.every(q=>!q.mano.length))fine()}
+const punti7=m=>{const base=m.filter(c=>c!==9).reduce((a,c)=>a+(val(c)<8?val(c):.5),0);if(!m.includes(9))return base;
+ const ok=[.5,1,2,3,4,5,6,7].map(v=>base+v).filter(t=>t<=7.5);return ok.length?Math.max(...ok):base+.5};
+const puo=c=>{const col=S.terra.filter(x=>seme(x)===seme(c)).map(val);return col.length?val(c)===Math.max(...col)+1||val(c)===Math.min(...col)-1:val(c)===5};
+const tutte=m=>perSeme(m).map(c=>carta(c,S.carte,sel.includes(c)?'sel':'')).join('');
+const EXTRA={
+ sette:{via(n){S.mazzo=mix([...Array(40).keys()]);S.p.forEach(p=>p.mano=[S.mazzo.shift()]);S.banco=((S.banco??-1)+1)%n;S.turno=(S.banco+1)%n;S.fase='gioco'},
+  azioni:()=>'<button data-a="carta">CARTA</button><button data-a="skip">SKIP</button>',
+  tavolo:me=>'<div class="posti">'+S.p.map((p,k)=>{const v=punti7(p.mano),scoperte=k===me||v>=7.5||S.fase==='fine';return `<div class="posto ${v>7.5?'fuori':''}">${esc(p.nome)}${k===S.banco?'<br>(banco)':''}<br>${p.mano.map(c=>scoperte?carta(c,S.carte):'<span class="dorso retro"></span>').join('')}<br>${v===7.5?'<b>7 e mezzo!</b>':scoperte?v:''}</div>`}).join('')+'</div>',
+  mossa(a,i){const p=S.p[i];if(a==='carta'){if(!S.mazzo.length){const usate=S.p.flatMap(q=>q.mano);S.mazzo=mix([...Array(40).keys()].filter(c=>!usate.includes(c)))}p.mano.push(S.mazzo.shift());if(punti7(p.mano)<7.5)return}else if(a!=='skip')return;
+   if(i!==S.banco)return succ();
+   const voto=k=>{const q=S.p[k],v=punti7(q.mano);return v>7.5?-1:v*1000+(v===7.5?100-q.mano.length:0)};
+   let w=S.banco;for(let k=1;k<S.p.length;k++){const j=(S.banco+k)%S.p.length;if(voto(j)>voto(w))w=j}
+   totali(S.p.map((q,k)=>+(k===w)));S.info='Punto a '+S.p[w].nome}},
+ mani:{via(n){dai(mix([...Array(52).keys()].map(x=>x+100)),52-52%n);S.inizio=((S.inizio??-1)+1)%n;S.turno=S.inizio;S.fase='dichiara'},
+  azioni:i=>S.fase==='dichiara'?'Quante mani prendi? '+[...Array(S.p[i].mano.length+1).keys()].map(k=>`<button data-a="${k}">${k}</button>`).join(''):'',
+  tavolo:()=>S.p.map(p=>`<div style="width:100%">${esc(p.nome)}: dette ${p.dati==null?'?':S.fase==='dichiara'&&p!==S.p[me]?'✓':p.dati}, prese ${p.prese.length/S.p.length}</div>`).join('')+S.terra.map(c=>carta(c)).join(''),
+  mossa(a,i){if(S.fase==='dichiara'){if(a[0]==='c')return;S.p[i].dati=+a;succ();if(S.p.every(p=>p.dati!=null))S.fase='gioco';return}
+   if(a[0]==='c')presaFr(+a.slice(1),i,()=>totali(S.p.map(p=>Math.abs(p.dati-p.prese.length/S.p.length)),10))}},
+ peppa:{via(n){const d=[...Array(52).keys()].map(x=>x+100).filter(c=>n===4||c!==140);dai(mix(d),d.length);S.turno=((S.inizio??-1)+1)%n;S.inizio=S.turno;S.fase='passa'},
+  azioni:i=>S.fase==='passa'?`${esc(S.p[i].nome)}, scegli 3 carte (${sel.length}/3) <button data-a="passa" ${sel.length===3?'':'disabled'}>Passa a destra</button>`:'',
+  tavolo:()=>S.terra.map(c=>carta(c)).join(''),
+  mossa(a,i,scelte){const p=S.p[i],n=S.p.length;if(S.fase==='passa'){if(a!=='passa'||p.dati)return;if(scelte.length!==3){msg='Scegli 3 carte.';return}
+     p.dati=scelte;if(S.p.every(q=>q.dati)){S.p.forEach(q=>q.mano=q.mano.filter(c=>!q.dati.includes(c)));S.p.forEach((q,k)=>S.p[(k+n-1)%n].mano.push(...q.dati));S.fase='gioco'}return}
+   if(a[0]==='c')presaFr(+a.slice(1),i,()=>{let pt=S.p.map(q=>q.prese.reduce((t,c)=>t+(seme(c)===2&&val(c)===12?13:seme(c)===1?({1:5,13:4,12:3,11:2}[val(c)]||1):0),0));
+     const tutto=pt.indexOf(36+(0));if(tutto>=0&&pt.filter(x=>x).length===1)pt=pt.map((x,k)=>k===tutto?0:36);totali(pt,100)})}},
+ domino:{via(n){dai(mix([...Array(40).keys()]),40);S.turno=S.p.findIndex(p=>p.mano.some(c=>val(c)===5));S.fase='gioco'},
+  azioni:i=>S.p[i].mano.some(puo)?'':'<button data-a="passo">Passo</button>',
+  tavolo:()=>[0,1,2,3].map(s=>`<div class="col">${S.terra.filter(c=>seme(c)===s).sort((a,b)=>val(b)-val(a)).map(c=>carta(c,S.carte)).join('')}</div>`).join(''),
+  mossa(a,i){const p=S.p[i];if(a==='passo'){if(!p.mano.some(puo))succ();return}const c=+a.slice(1);
+   if(a[0]!=='c'||!puo(c)){msg='Questa carta non si attacca.';return}p.mano.splice(p.mano.indexOf(c),1);S.terra.push(c);
+   if(p.mano.length)succ();else totali(S.p.map(q=>q.mano.length),10)}}
+};
+function extra(r){const g=EXTRA[r.tipo],gio=S.fase!=='attesa'&&S.fase!=='fine',passa=S.fase==='passa';
+ const me=db?S.p.findIndex(p=>p.id===io):passa?S.p.findIndex(p=>!p.dati):S.turno,io_=S.p[me],mio=gio&&io_&&(passa?!io_.dati:me===S.turno);
+ app.innerHTML=`<h1>${r.nome}</h1><div>${db?'Codice: <strong>'+esc(codice)+'</strong> <button id="voce">Voce</button>':'Prova su un solo schermo'}</div>
+ <p>${S.p.map((p,k)=>`${esc(p.nome)}: ${p.mano.length} carte${!passa&&gio&&k===S.turno?' (di turno)':''}`).join('<br>')}</p>
+ ${giro(me)}${totale()}${r.tipo==='mani'&&S.fase!=='dichiara'&&S.fase!=='attesa'?(()=>{const d=S.p.reduce((a,p)=>a+(p.dati||0),0),x=d-Math.floor(52/S.p.length);return `<div class="conto">Totale prese dichiarate: <b>${d}</b><br>${x>0?'In eccesso: '+x:x<0?'In difetto: '+-x:'In pari'}</div>`})():''}<div class="panno">${avvisi()}${S.fase==='attesa'?`In attesa: ${S.p.length} di ${S.num|0}`:g.tavolo(me)}</div><p role="status"><strong>${esc(S.info)}</strong> ${esc(msg)}</p>
+ <div class="riga">${mio?g.azioni(me):''}</div>${io_&&r.tipo!=='sette'?`<div class="lato mia">${tutte(io_.mano)}</div>`:''}
+ <div class="riga">${S.fase==='attesa'&&S.p.length>=S.num&&me===0||S.fase==='fine'?'<button id="via">Dai le carte</button>':''}<button id="esci">Lascia il tavolo</button></div>`;
+ const fa=async a=>{const scelte=[...sel];await fai(()=>{if(passa?S.fase==='passa':S.turno===me&&S.fase!=='fine'){msg='';g.mossa(a,me,scelte)}});if(passa&&S.p[me]?.dati){sel=[];disegna()}};
+ app.querySelectorAll('[data-a]').forEach(b=>b.onclick=()=>fa(b.dataset.a));
+ app.querySelectorAll('.mia .c').forEach(b=>b.onclick=()=>{if(!mio)return;const c=+b.dataset.c;if(!passa)return fa('c'+c);sel=sel.includes(c)?sel.filter(x=>x!==c):sel.length<3?[...sel,c]:sel;disegna()});
+ if($('#via'))$('#via').onclick=()=>{sel=[];fai(inizia)};
+ if($('#voce'))$('#voce').onclick=()=>voce(me);
+ $('#esci').onclick=()=>{stacca&&stacca();peer?.destroy();peer=null;S=null;msg='';sel=[];disegna()}}
+function totale(){const n=S.p.length,t=S.tot||[],squadre=n===4&&!['sette','mani','peppa','domino','strappa'].includes(REGOLE[S.gioco].tipo);
+ const nomi=squadre?['Squadra 1','Squadra 2']:S.p.map(p=>p.nome);
+ return `<p>${squadre?[0,1].map(k=>`Squadra ${k+1}: ${esc(S.p[k].nome)} + ${esc(S.p[k+2].nome)}`).join('<br>')+'<br>':''}<b>Totale</b><br>${nomi.map((x,k)=>[x,t[k]|0]).sort((a,b)=>b[1]-a[1]).map(([x,v])=>esc(x)+': '+v).join('<br>')}</p>`}
+function giro(me){if(S.p.length!==4||S.fase==='attesa')return'';const io4=Math.max(me,0),posti=['3/2','2/1','1/2','2/3'];
+ const cella=(o,t)=>`<span style="grid-area:${o}">${t}</span>`,k=(S.turno-io4+4)%4;
+ return `<div class="giro">${S.p.map((p,j)=>cella(posti[(j-io4+4)%4],j===S.turno?`<b style="display:block">${esc(p.nome)}</b>`:esc(p.nome))).join('')}${cella(['3/1','1/1','1/3','3/3'][k],['↖','↗','↘','↙'][k])}</div>`}
+function disegna(){chatStanza();
+ const avviso=`<p role="status">${esc(msg)}</p>`;
+ if(!S){const v=id=>$('#'+id)?.value,old=['nome','gioco','carte','num','cod'].map(v);
+  app.innerHTML=`<h1>Tavolo di carte</h1><div class="riga"><input id="nome" placeholder="Il tuo nome" maxlength="20"></div>
+  <div class="riga"><select id="gioco" aria-label="Gioco">${Object.entries(REGOLE).map(([k,r])=>`<option value="${k}">${r.nome}</option>`).join('')}<option disabled>Dubito (in arrivo)</option><option disabled>Burraco (in arrivo)</option></select>
+  
+  <select id="num" aria-label="Giocatori">${[2,3,4,5,6,7,8].map(k=>`<option value="${k}">${k} giocatori</option>`).join('')}</select>
+  <button id="crea" ${pronto?'':'disabled'}>Crea tavolo</button></div>
+  <div class="riga"><input id="cod" placeholder="Codice tavolo" maxlength="5"><button id="unisci" ${db?'':'disabled'}>Entra nel tavolo</button></div>
+  ${pronto&&!db?'<p>Il gioco a distanza non è disponibile in questa vista: puoi provare passando lo schermo di mano in mano.</p>':''}${avviso}`;
+  ['nome','gioco','carte','num','cod'].forEach((id,k)=>{if(old[k]!=null)$('#'+id).value=old[k]});
+  const nu=()=>{const v=+$('#num').value,l=[...REGOLE[$('#gioco').value].giocatori].sort((a,b)=>a-b);$('#num').innerHTML=l.map(k=>`<option value="${k}" ${k===v?'selected':''}>${k} giocatori</option>`).join('')};nu();$('#gioco').onchange=nu;
+  $('#crea').onclick=()=>entra(true);$('#unisci').onclick=()=>entra(false);return}
+ const r=REGOLE[S.gioco];if(EXTRA[r.tipo])return extra(r);const n=S.p.length,st=r.tipo==='strappa',coda=S.pesca||[],gio=S.fase==='gioco';
+ let me=db?S.p.findIndex(p=>p.id===io):(coda.length?coda[0]:S.turno);if(db&&me===0&&S.p[S.turno]?.morto)me=S.turno;const io_=S.p[me];
+ const mio=gio&&me===S.turno&&!coda.includes(me),devo=gio&&coda[0]===me;
+ if(S.ultima&&S.ultima.k!==presa.k)presa={k:S.ultima.k,t:Date.now()};const eta=Date.now()-presa.t,inVolo=S.ultima&&eta<1500;
+ const pila=k=>`<span id="m${k}" class="${!st&&S.p[k].prese.length?'dorso pila':'pila'}"></span>`;
+ const altri=S.p.map((p,k)=>k).filter(k=>k!==me).map(k=>{const p=S.p[k];return `<div class="lato"><span>${esc(p.nome)}${gio&&k===S.turno?' (di turno)':''}</span>${st?`<span class="dorso retro">${p.mano.length}</span>`:'<span class="dorso retro"></span>'.repeat(p.mano.length)}${pila(k)}</div>`}).join('');
+ let punti='';
+ if(gio&&r.tipo==='briscola'&&!S.mazzo.length&&io_?.mano.length===3){
+  punti='I tuoi punti finora: '+S.p.filter((p,j)=>n===4?j%2===me%2:j===me).flatMap(p=>p.prese).reduce((a,c)=>a+[11,0,10,0,0,0,0,2,3,4][val(c)-1],0)}
+ const mazzo=S.mazzo.length?`<div class="mazzo">${r.tipo==='briscola'?carta(S.briscola,S.carte):''}${S.mazzo.length>1||r.tipo!=='briscola'||devo?`<button id="mazzo" class="dorso ${devo?'sel':''}" aria-label="Pesca dal mazzo">${S.mazzo.length}</button>`:''}</div>`:'';
+ app.innerHTML=`<h1>${r.nome}</h1><div>${db?'Codice: <strong>'+esc(codice)+'</strong> <button id="voce">'+(peer?'Voce attiva':'Attiva voce')+'</button>':'Prova su un solo schermo'}</div>
+ ${giro(me)}${st?'':totale()}${altri}
+ ${S.gioco==='tressette'&&!S.prima?S.p.filter(p=>p.morto).map(p=>'<p>Morto</p><div class="lato" style="align-items:flex-start">'+[0,1,2,3].map(s=>'<div class="col">'+p.mano.filter(c=>seme(c)===s).sort((a,b)=>FT(a)-FT(b)).map(c=>carta(c,S.carte)).join('')+'</div>').join('')+'</div>').join(''):''}<div class="panno">${avvisi()}${mazzo}${(st?S.terra.slice(-3):S.terra).map(c=>carta(c,S.carte,sel.includes(c)?'sel':'')).join('')}${inVolo?S.ultima.carte.slice(-8).map(c=>carta(c,S.carte,'via')).join(''):''}${S.fase==='attesa'?`In attesa: ${n} di ${S.num|0}`:''}</div>
+ <p role="status"><strong>${esc(S.info)}</strong> ${devo?'Pesca dal mazzo.':mio?'Tocca a te.':''} ${n===4&&!st&&io_?`Compagno: <b>${esc(S.p[(me+2)%4].nome)}</b>${S.turno===(me+2)%4?' — tocca a lui':''}`:''} ${punti}</p>${avviso}
+ ${r.tipo==='tressette'&&n===4&&mio&&!S.terra.length?'<div class="riga"><input id="frase" maxlength="60" placeholder="Messaggio al compagno"><button id="di">Di’ sul tavolo</button></div>':''}
+ ${io_?`<div class="lato">${st?`<button id="mio" class="dorso ${mio?'sel':''}">${io_.mano.length}</button>`:ordina(io_.mano).map(c=>carta(c,S.carte)).join('')}${pila(me)}<span>${esc(io_.nome)}</span></div>`:''}
+ <div class="riga">${S.fase==='attesa'&&n>=S.num&&me===0||S.fase==='fine'?'<button id="via">Dai le carte</button>':''}${S.ultima?'<button id="ult">Ultima presa</button>':''}<button id="esci">Lascia il tavolo</button></div>
+ ${ult&&S.ultima?`<div class="prese">${esc(S.p[S.ultima.chi]?.nome)}: ${S.ultima.carte.map(c=>carta(c,S.carte)).join('')}</div>`:''}`;
+ app.querySelectorAll('.panno>.c:not(.via)').forEach(b=>b.onclick=()=>{const c=+b.dataset.c;
+  if(st){if(gio&&io_&&coppia())fai(()=>{if(coppia())prendi(me)})}
+  else if(mio&&r.tipo==='presa'){sel=sel.includes(c)?sel.filter(x=>x!==c):[...sel,c];disegna()}});
+ app.querySelectorAll('.lato>.c').forEach(b=>b.onclick=()=>{const c=+b.dataset.c;if(mio)fai(()=>{if(S.turno===me&&S.p[me].mano.includes(c))gioca(c)})});
+ if($('#mio'))$('#mio').onclick=()=>{if(mio)fai(()=>{if(S.turno===me&&S.p[me].mano.length)strappa(me)})};
+ if(devo)$('#mazzo').onclick=()=>{volo={c:S.mazzo[0],t:Date.now()};fai(()=>{if(S.pesca[0]===me)pesca()})};
+ if($('#via'))$('#via').onclick=()=>fai(inizia);
+ if(inVolo)app.querySelectorAll('.via').forEach(el=>{muovi(el,$('#m'+S.ultima.chi)||$('#mio')||el,false,800,eta);setTimeout(()=>el.remove(),1500-eta)});
+ const arr=app.querySelector(`.lato>[data-c="${volo.c|0}"]`),da=$('#mazzo')||$('.panno');
+ if(arr&&Date.now()-volo.t<550)muovi(arr,da,true,0,Date.now()-volo.t);
+ if($('#di'))$('#di').onclick=()=>{const t=$('#frase').value.trim();if(t)fai(()=>{S.detto={k:Date.now(),ms:5000,t:S.p[me].nome+': '+t,c:[]}})};
+ if($('#ult'))$('#ult').onclick=()=>{ult=!ult;disegna()};
+ if($('#voce'))$('#voce').onclick=()=>voce(me);
+ $('#esci').onclick=()=>{stacca&&stacca();peer?.destroy();peer=null;S=null;msg='';ult=false;disegna()}}
+let peer,stanza,chiudi;
+const chat=document.createElement('details');chat.style.cssText='position:fixed;right:8px;bottom:8px;z-index:20;background:var(--su);border:1px solid #7a968a;border-radius:8px;padding:6px;width:min(280px,90vw)';
+chat.innerHTML='<summary>Chat</summary><div id="righe" style="max-height:35vh;overflow:auto"></div><div class="riga"><input id="testo" maxlength="200" style="width:100%" placeholder="Scrivi"><button id="invia">Invia</button></div>';
+document.body.append(chat);app.style.paddingBottom='70px';
+function chatStanza(){const k=S&&codice?codice:'ingresso';if(!db||k===stanza)return;stanza=k;chiudi?.();
+ const ref=firebase.database().ref('tavoli/chat-'+k),g=s=>{const q=chat.querySelector('#righe');q.textContent='';JSON.parse(s.val()||'[]').forEach(m=>{const d=document.createElement('div');d.textContent=m;q.append(d)});q.scrollTop=q.scrollHeight};
+ ref.on('value',g);chiudi=()=>ref.off('value',g)}
+chat.querySelector('#invia').onclick=()=>{const i=chat.querySelector('#testo'),t=i.value.trim();if(!t)return;
+ if(!db){chat.querySelector('#righe').textContent='La chat si attiva dopo aver collegato Firebase.';return}
+ const nm=S?.p.find(p=>p.id===io)?.nome||$('#nome')?.value.trim()||'Ospite';i.value='';
+ firebase.database().ref('tavoli/chat-'+stanza).transaction(v=>JSON.stringify([...JSON.parse(v||'[]'),nm+': '+t].slice(-40)))};
+async function voce(me){if(peer||me<0)return;try{
+ const mic=await navigator.mediaDevices.getUserMedia({audio:true}),id=k=>'carte-'+codice+'-'+k;
+ const senti=c=>c.on('stream',s=>{const a=c.audio||=new Audio();a.srcObject=s;a.play()});
+ peer=new Peer(id(me));peer.on('call',c=>{c.answer(mic);senti(c)});
+ peer.on('open',()=>{for(let k=0;k<S.p.length;k++)if(k!==me)senti(peer.call(id(k),mic))});
+ }catch(e){msg='Microfono non disponibile: consenti l’accesso nel browser.'}disegna()}
+disegna();
+if(CONFIG.databaseURL){firebase.initializeApp(CONFIG);const R=p=>firebase.database().ref(p),snap=s=>({exists:s.exists(),data:()=>JSON.parse(s.val())});
+ db={doc:p=>({set:v=>R(p).set(JSON.stringify(v)),get:async()=>snap(await R(p).get()),onSnapshot:f=>{const g=s=>f(snap(s));R(p).on('value',g);return()=>R(p).off('value',g)}}),
+ tx:(p,fn)=>R(p).transaction(v=>{if(v==null)return v;S=JSON.parse(v);fn();return JSON.stringify(S)})}}
+pronto=true;disegna();
+</script></body></html>
